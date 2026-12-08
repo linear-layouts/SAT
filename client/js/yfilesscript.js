@@ -2727,6 +2727,7 @@ require([
 
 		/*Random new graph Dialog*/
 		document.querySelector("#NewButton").addEventListener("click", () => {
+			document.getElementById("graphType").onchange();
 			$("#computeRandomDialog").dialog({
 				width: 300
 			})
@@ -2738,8 +2739,13 @@ require([
 		})
 
 		document.querySelector("#computeRandomGraph").addEventListener("click", () => {
+			var graphType = document.getElementById("graphType").value;
+			// Validate before clearing the current graph or its constraints.
+			if (graphType === "snowflake" && !document.getElementById("numberOfSnowflakeLayers").reportValidity()) {
+				return;
+			}
 			var barnetteType = document.getElementById("BarnetteCreator").value;
-			if (barnetteType != "BarnetteD") {
+			if (graphType !== "Barnette" || barnetteType !== "BarnetteD") {
 				graphComponent.graph.clear();
 				deleteAllConstraints();
 				disableFollowingPages(2);
@@ -2752,7 +2758,20 @@ require([
 		//if the selected type of graph changes, some options may get en/disabled
 		document.getElementById("graphType").onchange = function() {
 			var option = document.getElementById("graphType").value;
-			if (option=="tree"|option=="complete"|option=="maximalPlanar"|option=="planar3Tree") {
+			var isSnowflake = option === "snowflake";
+			document.getElementById("divSnowflakeLayers").hidden = !isSnowflake;
+			document.getElementById("numberOfSnowflakeLayers").disabled = !isSnowflake;
+			if (isSnowflake) {
+				document.getElementById("divVertices").hidden = true;
+				document.getElementById("divEdges").hidden = true;
+				document.getElementById("divBipartiteVerticesM").hidden = true;
+				document.getElementById("divBipartiteVerticesN").hidden = true;
+				document.getElementById("divNumberOfB1").hidden = true;
+				document.getElementById("divNumberOfB2").hidden = true;
+				document.getElementById("BarnetteType").hidden = true;
+				updateSnowflakeSize();
+			}
+			else if (option=="tree"|option=="complete"|option=="maximalPlanar"|option=="planar3Tree") {
 				document.getElementById("divVertices").hidden = false;
 				document.getElementById("divEdges").hidden = true;
 				document.getElementById("divBipartiteVerticesM").hidden = true;
@@ -2789,6 +2808,9 @@ require([
 				document.getElementById("BarnetteType").hidden = true;
 			}
 		}
+
+		document.getElementById("numberOfSnowflakeLayers").addEventListener("input", updateSnowflakeSize);
+		document.getElementById("graphType").onchange();
 
 		//if the selection of checkboxes change, remove their constraints
 		document.getElementById("pages").addEventListener("change", function() {
@@ -3635,6 +3657,132 @@ require([
 
 	/*Different Types of random graphs*/
 
+	function updateSnowflakeSize() {
+		var layers = Number(document.getElementById("numberOfSnowflakeLayers").value);
+		var message = "Enter a whole number from 1 to 12.";
+		if (Number.isInteger(layers) && layers >= 1 && layers <= 12) {
+			var vertices = 3 * Math.pow(2, layers - 1);
+			message = vertices.toLocaleString() + " vertices, " + (3 * vertices - 6).toLocaleString() + " edges";
+		}
+		document.getElementById("snowflakeSize").textContent = message;
+	}
+
+	// Layer 1 is the initial triangle. Complete the exterior only after growing all layers.
+	function buildSnowflakeGraph(layers) {
+		if (!Number.isInteger(layers) || layers < 1 || layers > 12) {
+			throw new RangeError("Snowflake layers must be a whole number from 1 to 12.");
+		}
+		var boundary = [1, 2, 3];
+		var nodeCount = 3;
+		var edges = [];
+		var edgeKeys = new Set();
+		function addEdge(u, v, outside) {
+			var source = Math.min(u, v);
+			var target = Math.max(u, v);
+			var key = source + "-" + target;
+			if (source !== target && !edgeKeys.has(key)) {
+				edgeKeys.add(key);
+				edges.push({source: source, target: target, outside: !!outside});
+			}
+		}
+		addEdge(1, 2, false);
+		addEdge(1, 3, false);
+		addEdge(2, 3, false);
+		for (var layer = 2; layer <= layers; layer++) {
+			var inserted = new Array(boundary.length);
+			for (var i = 0; i < boundary.length; i++) {
+				// Preserve the example numbering: 4 on 1-2, 5 on 1-3, 6 on 2-3.
+				var index = layer === 2 ? [0, 2, 1][i] : i;
+				var a = boundary[index];
+				var b = boundary[(index + 1) % boundary.length];
+				var x = ++nodeCount;
+				inserted[index] = x;
+				addEdge(a, x, false);
+				addEdge(b, x, false);
+			}
+			var nextBoundary = [];
+			for (var j = 0; j < boundary.length; j++) {
+				nextBoundary.push(boundary[j], inserted[j]);
+			}
+			boundary = nextBoundary;
+		}
+		if (layers > 1) {
+			var newest = boundary.filter(function (_, index) { return index % 2 === 1; });
+			// On this family, greedy noncrossing hops keep precisely these nested rings:
+			// hops 1, 2, 4, 8, ...; intervening hops would cross an earlier ring edge.
+			// Stop at the central triangle. This is linear in the number of vertices.
+			for (var hop = 1; newest.length / hop >= 3; hop *= 2) {
+				for (var k = 0; k < newest.length; k += hop) {
+					addEdge(newest[k], newest[(k + hop) % newest.length], true);
+				}
+			}
+		}
+		return {nodeCount: nodeCount, boundary: boundary, edges: edges};
+	}
+
+	// Sample all curves on common angular rays so nested edges stay nested.
+	// Radial stretching leaves space between chords and unrelated boundary nodes.
+	function snowflakeEdgeBends(from, to, count, radius, outside) {
+		var span = (to - from + count) % count;
+		var reverse = false;
+		if (span > count / 2) {
+			from = to;
+			span = count - span;
+			reverse = true;
+		}
+		if (!outside && span === 1) {
+			return [];
+		}
+		var subdivisions = count <= 48 ? 4 : (count <= 384 ? 2 : 1);
+		var steps = span * subdivisions;
+		var halfAngle = Math.PI * span / count;
+		var middle = -Math.PI / 2 + 2 * Math.PI * (from + span / 2) / count;
+		var bends = [];
+		for (var step = 1; step < steps; step++) {
+			var angle = -Math.PI / 2 + 2 * Math.PI * (from + step / subdivisions) / count;
+			var rho = Math.cos(halfAngle) / Math.cos(angle - middle);
+			var distance = outside
+				? 1 + Math.sqrt(Math.max(0, 1 / rho - 1))
+				: 1 - Math.sqrt(Math.max(0, 1 - rho));
+			bends.push([radius * distance * Math.cos(angle), radius * distance * Math.sin(angle)]);
+		}
+		return reverse ? bends.reverse() : bends;
+	}
+
+	function typeSnowflake() {
+		var layers = Number(document.getElementById("numberOfSnowflakeLayers").value);
+		var snowflake = buildSnowflakeGraph(layers);
+		var graph = graphComponent.graph;
+		var count = snowflake.nodeCount;
+		var radius = Math.max(180, count * 45 / (2 * Math.PI));
+		var positions = new Array(count + 1);
+		snowflake.boundary.forEach(function (id, index) { positions[id] = index; });
+		var nodes = new Array(count + 1);
+		// The New graph handler has cleared the graph. Assign labels/tags directly
+		// to avoid rescanning every existing item for each new node and edge.
+		for (var id = 1; id <= count; id++) {
+			var angle = -Math.PI / 2 + 2 * Math.PI * positions[id] / count;
+			var x = radius * Math.cos(angle);
+			var y = radius * Math.sin(angle);
+			nodes[id] = graph.createNode({
+				layout: new yfiles.geometry.Rect(x - 10, y - 10, 20, 20),
+				tag: id - 1
+			});
+			graph.addLabel(nodes[id], id.toString());
+		}
+		snowflake.edges.forEach(function (item, index) {
+			var source = nodes[item.source];
+			var target = nodes[item.target];
+			var edge = graph.createEdge({source: source, target: target, tag: source.tag + "-" + target.tag});
+			graph.addLabel(edge, index.toString());
+			var bends = snowflakeEdgeBends(positions[item.source], positions[item.target], count, radius, item.outside);
+			bends.forEach(function (point) {
+				graph.addBend(edge, new yfiles.geometry.Point(point[0], point[1]));
+			});
+		});
+		graphComponent.fitGraphBounds();
+	}
+
 	function typeRandom() {
 		var numberOfVertices = document.getElementById("numberOfVertices").value;
 		var numberOfEdges = document.getElementById("numberOfEdges").value;
@@ -4196,6 +4344,9 @@ require([
 				break;
 			case "planar3Tree":
 				typePlanar3Tree();
+				break;
+			case "snowflake":
+				typeSnowflake();
 				break;
 			case "Barnette":
 				var barnetteType = document.getElementById("BarnetteCreator").value;
