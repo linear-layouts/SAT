@@ -293,10 +293,15 @@
     <option value="planar3Tree">Random Planar 3-tree</option>
     <option value="Barnette">Random Barnette Graph</option>
     <option value="maximalPlanar">Random Maximal Planar Graph</option>
+    <option value="snowflake">Snowflake</option>
     <option value="tree">Tree</option>
     <option value="complete">Complete Graph</option>
     <option value="completeBipartite">Complete Bipartite Graph</option>
   </select><br><br>
+  <div id="divSnowflakeLayers" hidden>
+    <label for="numberOfSnowflakeLayers">Number of layers:</label>
+    <input type="number" id="numberOfSnowflakeLayers" name="numberOfSnowflakeLayers" min="1" max="12" step="1" value="3" required disabled aria-describedby="snowflakeHelp snowflakeSize"><br>
+  </div>
   <div id="divVertices">Number of vertices:
   <input type="number" id="numberOfVertices" name="numberOfVertices" min="0" placeholder="10" value="10" required><br>
   </div>
